@@ -22,6 +22,13 @@ version(Posix) {
 }
 
 
+/// Owner and group of a path, as returned by `Path.owner`
+version(Posix) struct PathOwner {
+    uid_t uid;
+    gid_t gid;
+}
+
+
 /** Path - struct that represents single path object, and provides convenient
   * interface to deal with filesystem paths.
   **/
@@ -1452,6 +1459,77 @@ version(Posix) {
         }
     }
 
+    /** Get owner and group of path
+      *
+      * Params:
+      *     followSymlink = if set, return owner of symlink target.
+      *         Otherwise return owner of symlink itself.
+      *
+      * Throws:
+      *     FileException if path does not exist, or, when followSymlink
+      *     is set, if it is a broken symlink or a symlink loop.
+      **/
+    version(Posix) PathOwner owner(in bool followSymlink=true) const {
+        import core.sys.posix.sys.stat: stat, lstat, stat_t;
+        import std.string: toStringz;
+
+        string path = _path.expandTilde;  // keep var to avoid gc
+        stat_t st;
+        immutable res = (() @trusted => followSymlink ?
+            stat(path.toStringz, &st) : lstat(path.toStringz, &st))();
+        if (res != 0)
+            throw new std.file.FileException(path);
+        return PathOwner(st.st_uid, st.st_gid);
+    }
+
+    ///
+    version(Posix) @system unittest {
+        import dshould;
+        import core.sys.posix.unistd: geteuid;
+
+        Path root = createTempPath("~", "tmp-d-test");
+        scope(exit) root.remove();
+
+        root.join("file.txt").writeFile("hello");
+        Path("~").join(root.baseName, "file.txt").owner.uid.should.equal(geteuid());
+
+        root.join("missing.txt").owner.should.throwA!(std.file.FileException);
+
+        root.join("missing.txt").symlink(root.join("broken-link"));
+        root.join("broken-link").owner(false).uid.should.equal(geteuid());
+        root.join("broken-link").owner.should.throwA!(std.file.FileException);
+    }
+
+    /// Test owner of symlink and of its target
+    version(Posix) @system unittest {
+        import dshould;
+        import core.sys.posix.unistd: geteuid, getgroups, lchown;
+        import std.algorithm: filter;
+        import std.exception: errnoEnforce;
+        import std.string: toStringz;
+
+        Path root = createTempPath();
+        scope(exit) root.remove();
+
+        root.join("file.txt").writeFile("hello");
+        root.join("file.txt").symlink(root.join("link"));
+
+        // A symlink can be told apart from its target only by a group, that
+        // differs from the group of created files: non-root user can change
+        // group only to one of its own groups.
+        immutable gid_t initial = root.join("file.txt").owner.gid;
+        auto groups = new gid_t[getgroups(0, null)];
+        groups.length = getgroups(cast(int)groups.length, groups.ptr);
+        auto other = groups.filter!(g => g != initial);
+        if (other.empty)
+            return;
+        immutable gid_t target = other.front;
+
+        errnoEnforce(lchown(root.join("link").toString.toStringz, geteuid(), target) == 0);
+        root.join("link").owner(false).gid.should.equal(target);
+        root.join("link").owner.gid.should.equal(initial);
+    }
+
     /** Change owner and group of path
       *
       * Params:
@@ -1571,16 +1649,7 @@ version(Posix) {
     version(Posix) @trusted unittest {
         import dshould;
         import core.sys.posix.unistd: getuid, getgroups;
-        import core.sys.posix.sys.stat: lstat, stat_t;
         import std.algorithm: filter;
-        import std.exception: errnoEnforce;
-        import std.string: toStringz;
-
-        gid_t gidOf(in Path p) {
-            stat_t st;
-            errnoEnforce(lstat(p.toString.toStringz, &st) == 0);
-            return st.st_gid;
-        }
 
         Path root = createTempPath();
         scope(exit) root.remove();
@@ -1596,7 +1665,7 @@ version(Posix) {
         // Ownership change is observable only with a group, that differs
         // from the group of created files: non-root user can change group
         // only to one of its own groups.
-        immutable gid_t initial = gidOf(root.join("outside", "secret.txt"));
+        immutable gid_t initial = root.join("outside", "secret.txt").owner(false).gid;
         auto groups = new gid_t[getgroups(0, null)];
         groups.length = getgroups(cast(int)groups.length, groups.ptr);
         auto other = groups.filter!(g => g != initial);
@@ -1606,22 +1675,22 @@ version(Posix) {
 
         // Without following, symlinks are changed, but not their targets
         root.join("tree").chown(getuid(), target, true, false);
-        gidOf(root.join("tree", "file.txt")).should.equal(target);
-        gidOf(root.join("tree", "file-link")).should.equal(target);
-        gidOf(root.join("tree", "dir-link")).should.equal(target);
-        gidOf(root.join("outside")).should.equal(initial);
-        gidOf(root.join("outside", "secret.txt")).should.equal(initial);
+        root.join("tree", "file.txt").owner(false).gid.should.equal(target);
+        root.join("tree", "file-link").owner(false).gid.should.equal(target);
+        root.join("tree", "dir-link").owner(false).gid.should.equal(target);
+        root.join("outside").owner(false).gid.should.equal(initial);
+        root.join("outside", "secret.txt").owner(false).gid.should.equal(initial);
 
         // Same for path, that is symlink itself
         root.join("outside-link").chown(getuid(), target, true, false);
-        gidOf(root.join("outside-link")).should.equal(target);
-        gidOf(root.join("outside")).should.equal(initial);
-        gidOf(root.join("outside", "secret.txt")).should.equal(initial);
+        root.join("outside-link").owner(false).gid.should.equal(target);
+        root.join("outside").owner(false).gid.should.equal(initial);
+        root.join("outside", "secret.txt").owner(false).gid.should.equal(initial);
 
         // With following, targets are changed too
         root.join("tree").chown(getuid(), target, true, true);
-        gidOf(root.join("outside")).should.equal(target);
-        gidOf(root.join("outside", "secret.txt")).should.equal(target);
+        root.join("outside").owner(false).gid.should.equal(target);
+        root.join("outside", "secret.txt").owner(false).gid.should.equal(target);
     }
 
     /** Copy single file to destination.

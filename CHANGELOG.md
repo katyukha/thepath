@@ -9,6 +9,9 @@
 - `Path.isFile` and `Path.isDir` got new argument `followSymlink`
   (default `true`). With `false`, a symlink is never reported as file or
   directory, and a broken symlink does not raise an error.
+- Added `Path.owner` (Posix only) that returns `PathOwner` with `uid` and
+  `gid` of the path. With `followSymlink=false` it returns owner of the
+  symlink itself.
 
 ### Bug fixes
 

@@ -60,7 +60,8 @@ Following ideas used in design of this lib:
     - `Path("a", "b") != Path("a", "c")`
     - `Path("a", "b") < Path("a", "c")`
 - `hasAttributes` / `getAttributes` / `setAttributes` methods to work with file attributes
-- symlinks support (`symlink`, `readLink`, `realPath`, `followSymlink` argument of `exists`, `isFile`, `isDir`) — Posix only;
+- `owner` / `chown` methods to read and change owner and group of a path — Posix only
+- symlinks support (`symlink`, `readLink`, `realPath`, `followSymlink` argument of `exists`, `isFile`, `isDir`, `owner`, `chown`) — Posix only;
   symlinks are not supported on Windows
 - file operations as methods:
     - `Path("my-path").writeFile("Hello world")`

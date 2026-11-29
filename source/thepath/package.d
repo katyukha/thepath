@@ -10,6 +10,7 @@
 module thepath;
 
 public import thepath.path: Path;
+version(Posix) public import thepath.path: PathOwner;
 public import thepath.utils: createTempDirectory, createTempPath, withTempDir;
 public import thepath.exception: PathException;
 
