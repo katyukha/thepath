@@ -7,16 +7,16 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        dc: [dmd-latest, ldc-latest, dmd-2.111.0, ldc-1.40.0]
+        dc: [dmd-latest, ldc-latest, dmd-2.112.0, ldc-1.42.0]
         include:
           - os: macOS-latest
-            dc: ldc-1.41.0
+            dc: ldc-1.42.0
           - os: macOS-latest
             dc: ldc-latest
 
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Install D compiler
         uses: dlang-community/setup-dlang@v2
