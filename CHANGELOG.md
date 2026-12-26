@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### New features
+
+- Added `Path.createFile(mode)` (Posix only) that creates new empty file
+  with given permissions. The permissions apply from the moment the file
+  exists. Fails if the path already exists, a symlink included.
+
 ### Bug fixes
 
 - `Path.chown` ignored failures of `chown(2)` / `lchown(2)`, so the owner

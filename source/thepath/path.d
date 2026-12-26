@@ -2518,6 +2518,69 @@ version(Posix) struct PathOwner {
         root.join("test-create.txt").readFile().should.equal("Test112");
     }
 
+    /** Create new empty file with given permissions.
+      *
+      * The permissions apply from the moment the file exists, so its
+      * content is never readable by anybody the mode does not allow.
+      * Setting attributes after the file is created leaves a moment, when
+      * another process can open it. `writeFile` and `openFile` keep the mode
+      * of an existing file, so they can be used to fill the created one.
+      *
+      * Params:
+      *     mode = permissions of the new file. The process umask is
+      *         applied to it, as in open(2).
+      *
+      * Throws:
+      *     FileException if the path already exists (a symlink included,
+      *     even a broken one), or the file cannot be created.
+      **/
+    version(Posix) @trusted void createFile(in uint mode) const {
+        import core.sys.posix.fcntl: open, O_WRONLY, O_CREAT, O_EXCL;
+        import std.string: toStringz;
+
+        auto expanded = _path.expandTilde;
+        // O_EXCL does not follow a symlink in the last component, so a link
+        // placed at the path cannot redirect the file somewhere else.
+        immutable fd = open(expanded.toStringz, O_WRONLY | O_CREAT | O_EXCL, mode);
+        if (fd < 0)
+            throw new std.file.FileException(expanded);
+        core.sys.posix.unistd.close(fd);
+    }
+
+    ///
+    version(Posix) @system unittest {
+        import dshould;
+        import std.conv: octal;
+
+        Path root = createTempPath();
+        scope(exit) root.remove();
+
+        root.join("private.txt").createFile(octal!600);
+        (root.join("private.txt").getAttributes & octal!777).should.equal(octal!600);
+        root.join("private.txt").getSize.should.equal(0);
+
+        root.join("read-only.txt").createFile(octal!400);
+        (root.join("read-only.txt").getAttributes & octal!777).should.equal(octal!400);
+
+        // Writing to the file keeps its mode
+        root.join("private.txt").writeFile("secret");
+        (root.join("private.txt").getAttributes & octal!777).should.equal(octal!600);
+
+        // Existing file is left as is
+        root.join("private.txt").createFile(octal!644).should.throwA!(std.file.FileException);
+        root.join("private.txt").readFile.should.equal("secret");
+        (root.join("private.txt").getAttributes & octal!777).should.equal(octal!600);
+
+        // Symlink is not followed: its target is neither created, nor changed
+        root.join("target.txt").symlink(root.join("link"));
+        root.join("link").createFile(octal!600).should.throwA!(std.file.FileException);
+        root.join("target.txt").exists.should.be(false);
+
+        root.join("private.txt").symlink(root.join("link-to-existing"));
+        root.join("link-to-existing").createFile(octal!644).should.throwA!(std.file.FileException);
+        root.join("private.txt").readFile.should.equal("secret");
+    }
+
     /** Write data to file as is
       * Params:
       *     buffer = untypes array to write to file.
