@@ -1538,6 +1538,13 @@ version(Posix) struct PathOwner {
       *         descend into symlinked directories when recursive.
       *         Otherwise change owner of symlinks themselves, so nothing
       *         outside of this path is touched.
+      *
+      * Throws:
+      *     FileException if owner of a path cannot be changed: the path
+      *     does not exist, is a broken symlink (when followSymlink is set),
+      *     or the process has no permission. A recursive change stops at
+      *     the first such path, leaving the paths before it changed.
+      *     ErrnoException if the user or group name is unknown.
       **/
     version(Posix) @trusted void chown(in uid_t uid, in gid_t gid, in bool recursive=false, in bool followSymlink=true) const {
         import std.string: toStringz;
@@ -1546,10 +1553,11 @@ version(Posix) struct PathOwner {
         // Keep expanded in a named variable so the GC does not collect the
         // backing allocation before the C syscall reads the pointer.
         auto expanded = _path.expandTilde;
-        if (followSymlink)
-            core.sys.posix.unistd.chown(expanded.toStringz, uid, gid);
-        else
+        immutable res = followSymlink ?
+            core.sys.posix.unistd.chown(expanded.toStringz, uid, gid) :
             core.sys.posix.unistd.lchown(expanded.toStringz, uid, gid);
+        if (res != 0)
+            throw new std.file.FileException(expanded);
 
         // If recursive is specified and path is directory, then change owner recursively
         if (recursive && isDir(followSymlink))
@@ -1643,6 +1651,29 @@ version(Posix) struct PathOwner {
         // Non-existent user should throw
         root.join("test-file.txt").chown("no-such-user-xyz", "no-such-group-xyz").should.throwA!ErrnoException;
         root.join("test-file.txt").chown("no-such-user-xyz").should.throwA!ErrnoException;
+    }
+
+    /// Test that chown fails, when owner cannot be changed
+    version(Posix) @trusted unittest {
+        import dshould;
+        import core.sys.posix.unistd: getuid, getgid;
+
+        Path root = createTempPath();
+        scope(exit) root.remove();
+
+        immutable uid = getuid();
+        immutable gid = getgid();
+
+        root.join("missing.txt").chown(uid, gid).should.throwA!(std.file.FileException);
+        root.join("missing.txt").chown(uid, gid, false, false).should.throwA!(std.file.FileException);
+
+        // A broken symlink inside of the tree fails the change only when
+        // symlinks are followed.
+        root.join("tree").mkdir();
+        root.join("tree", "file.txt").writeFile("hello");
+        root.join("missing.txt").symlink(root.join("tree", "broken-link"));
+        root.join("tree").chown(uid, gid, true, false);
+        root.join("tree").chown(uid, gid, true).should.throwA!(std.file.FileException);
     }
 
     /// Test recursive chown on tree with symlinks

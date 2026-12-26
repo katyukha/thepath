@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+- `Path.chown` ignored failures of `chown(2)` / `lchown(2)`, so the owner
+  could stay unchanged without any error. Now it throws `FileException`
+  that names the path; a recursive change stops at the first failure.
+  **Behaviour change:** calls that failed silently now throw. In particular,
+  a recursive `chown` with `followSymlink=true` (the default) throws on a
+  broken symlink inside the tree; pass `followSymlink=false` to change the
+  symlink itself.
+
+---
+
 ## Release v2.5.0
 
 ### New features
